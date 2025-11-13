@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>MONITORAMENTO DE ATLETAS</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0d1117" />
+  <style>
+    :root{--bg:#0d1117;--card:#161b22;--accent:#58a6ff;--text:#c9d1d9;--muted:#94a3b8;}
+    body{margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:var(--text)}
+    header{padding:14px 16px;background:linear-gradient(90deg,#071033,#0d1117);display:flex;align-items:center;justify-content:space-between}
+    header h1{margin:0;font-size:18px;color:var(--accent)}
+    main{padding:12px}
+    .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+    .card{background:var(--card);padding:12px;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.6);min-width:260px;max-width:640px}
+    .small{font-size:13px;color:var(--muted)}
+    .big{font-size:22px;margin-top:6px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:12px}
+    input[type=text]{padding:8px;border-radius:8px;border:1px solid #263141;background:#0b1220;color:var(--text)}
+    button{padding:8px 12px;border-radius:8px;border:none;background:var(--accent);color:#021022;cursor:pointer}
+    #charts{margin-top:12px}
+    canvas{width:100%!important;height:220px!important}
+    footer{padding:10px;text-align:center;color:var(--muted);font-size:13px}
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <header>
+    <h1>MONITORAMENTO DE ATLETAS</h1>
+    <div class="small">Atualiza a cada 5s</div>
+  </header>
+
+  <main>
+    <div class="card controls" style="max-width:980px">
+      <div style="width:100%;text-align:left;color:var(--muted);margin-bottom:8px">Conectando a: <span id="serverLabel">http://34.9.229.209:5000</span> · Token protegido</div>
+      <div style="font-size:13px;color:var(--muted);margin-bottom:6px">OBS: Token embutido no app para sua nuvem. Se alterar, atualize o arquivo.</div>
+    </div>
+
+    <div id="charts" class="row">
+      <div class="card">
+        <div class="small">ECG (últimos)</div>
+        <div class="big" id="ecgVal">--</div>
+        <canvas id="ecgChart"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="small">Aceleração X/Y/Z</div>
+        <div class="big">X: <span id="accX">--</span> Y: <span id="accY">--</span> Z: <span id="accZ">--</span></div>
+        <canvas id="accChart"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="small">GPS</div>
+        <div class="big" id="gps">Lat: -- | Lng: --</div>
+        <div style="margin-top:10px"><button id="mapBtn">Abrir no mapa</button></div>
+      </div>
+    </div>
+  </main>
+
+  <footer>Aplicativo PWA conectado a http://34.9.229.209:5000 · Token: SECRET TOKEN </footer>
+
+<script>
+const SERVER_BASE = "http://34.9.229.209:5000";
+const TOKEN = "afgr2703";
+const REFRESH = 5000;
+const MAX_POINTS = 60;
+
+let ecgChart, accChart;
+let ecgSeries = [], accXSeries = [], accYSeries = [], accZSeries = [];
+
+function createCharts(){
+  const ctx1 = document.getElementById('ecgChart').getContext('2d');
+  ecgChart = new Chart(ctx1, {
+    type:'line',
+    data:{labels:[], datasets:[{label:'ECG', data:[], borderColor:'#58a6ff', tension:0.25}]},
+    options:{animation:false, scales:{x:{display:false}}}
+  });
+
+  const ctx2 = document.getElementById('accChart').getContext('2d');
+  accChart = new Chart(ctx2, {
+    type:'line',
+    data:{labels:[], datasets:[
+      {label:'Acc X', data:[], borderColor:'#ff6384', tension:0.25},
+      {label:'Acc Y', data:[], borderColor:'#36a2eb', tension:0.25},
+      {label:'Acc Z', data:[], borderColor:'#4bc0c0', tension:0.25}
+    ]},
+    options:{animation:false, scales:{x:{display:false}}}
+  });
+}
+
+function pushPoint(arr,val){ if(arr.push(val) > MAX_POINTS) arr.shift(); }
+
+async function fetchDadosOnce(){
+  try {
+    const resp = await fetch(SERVER_BASE + '/dados', {
+      headers: { 'Authorization': 'Bearer ' + TOKEN }
+    });
+    if(!resp.ok) throw new Error(resp.status + ' ' + resp.statusText);
+    const j = await resp.json();
+    let last = null;
+    if(Array.isArray(j)) last = j.length? j[j.length-1].dado : null;
+    else last = j || null;
+    if(!last) return;
+    const ecg = Number(last.ecg ?? 0);
+    const ax = Number(last.accX ?? 0), ay = Number(last.accY ?? 0), az = Number(last.accZ ?? 0);
+    const lat = last.lat ?? null, lng = last.lng ?? null;
+    pushPoint(ecgSeries, ecg);
+    pushPoint(accXSeries, ax); pushPoint(accYSeries, ay); pushPoint(accZSeries, az);
+    ecgChart.data.labels = ecgSeries.map((_,i)=>i);
+    ecgChart.data.datasets[0].data = ecgSeries;
+    ecgChart.update();
+    accChart.data.labels = accXSeries.map((_,i)=>i);
+    accChart.data.datasets[0].data = accXSeries;
+    accChart.data.datasets[1].data = accYSeries;
+    accChart.data.datasets[2].data = accZSeries;
+    accChart.update();
+    document.getElementById('ecgVal').innerText = ecg;
+    document.getElementById('accX').innerText = ax.toFixed(2);
+    document.getElementById('accY').innerText = ay.toFixed(2);
+    document.getElementById('accZ').innerText = az.toFixed(2);
+    document.getElementById('gps').innerText = 'Lat: ' + (lat ?? '--') + ' | Lng: ' + (lng ?? '--');
+  } catch(e) {
+    console.error('Erro ao buscar dados:', e);
+  }
+}
+
+function startPolling(){ fetchDadosOnce(); setInterval(fetchDadosOnce, REFRESH); }
+
+document.getElementById('mapBtn').addEventListener('click', ()=>{
+  const gpsText = document.getElementById('gps').innerText;
+  const parts = gpsText.match(/Lat: ([^|]+) \| Lng: (.+)/);
+  if(parts && parts[1] && parts[2] && parts[1] !== '--'){ window.open(`https://www.google.com/maps?q=${parts[1].trim()},${parts[2].trim()}`,'_blank'); }
+  else alert('Nenhuma coordenada válida.');
+});
+
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').then(()=>console.log('SW registrado')).catch(()=>console.log('SW erro')); }
+
+createCharts();
+startPolling();
+</script>
+</body>
+</html>
